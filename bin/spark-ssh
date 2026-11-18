@@ -1,5 +1,6 @@
 #!/bin/bash
-# spark-ssh - connect to Spark with both keys in a Homebrew SSH agent
+# spark-ssh - connect to Spark with both keys in a Homebrew SSH agent, or with
+# plain ssh when the YubiKey sudo keys are not on this machine
 #
 # Usage: spark-ssh [--vnc | --agent-only]
 #
@@ -20,6 +21,7 @@ case "$*" in
   --help | -h)
     usage
     echo 'Load both SSH keys, then connect to Spark and attach to tmux main.'
+    echo 'Without ~/.ssh/id_ed25519 and ~/.ssh/id_sudo_yubikey, connect with plain ssh.'
     exit 0
     ;;
   *)
@@ -28,13 +30,31 @@ case "$*" in
     ;;
 esac
 
+remote=gordolio@192.168.0.159
+remote_command='tmux -CC new -A -s main'
 sshbin="${HOMEBREW_PREFIX:-/opt/homebrew}/opt/openssh/bin"
+keys=("$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_sudo_yubikey")
+
+# The YubiKey sudo setup is optional: without both private keys, connect the way
+# plain `ssh` would (default identities and agent, nothing forwarded).
+for key in "${keys[@]}"; do
+  if [[ ! -e "$key" ]]; then
+    if $agent_only; then
+      echo "spark-ssh: no $key here, so there is no Spark agent to inspect." >&2
+      exit 1
+    fi
+    echo "spark-ssh: no $key; connecting with plain ssh (no sudo key forwarded)." >&2
+    ssh=/usr/bin/ssh
+    [[ -x "$sshbin/ssh" ]] && ssh="$sshbin/ssh"
+    exec "$ssh" -t ${ssh_options[@]+"${ssh_options[@]}"} "$remote" "$remote_command"
+  fi
+done
+
 if [[ ! -x "$sshbin/ssh-agent" ]]; then
   echo 'spark-ssh: Homebrew OpenSSH is required (brew install openssh).' >&2
   exit 1
 fi
 
-keys=("$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_sudo_yubikey")
 for key in "${keys[@]}"; do
   if [[ ! -r "$key" || ! -r "$key.pub" ]]; then
     echo "spark-ssh: missing key or public key: $key" >&2
@@ -71,4 +91,4 @@ if $agent_only; then
 fi
 
 exec "$sshbin/ssh" -A -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
-  -t ${ssh_options[@]+"${ssh_options[@]}"} gordolio@192.168.0.159 'tmux -CC new -A -s main'
+  -t ${ssh_options[@]+"${ssh_options[@]}"} "$remote" "$remote_command"
