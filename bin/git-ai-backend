@@ -35,10 +35,12 @@ case "$backend" in
     # session (e.g. a company seat). --disallowedTools '*' matches codex's
     # --sandbox read-only above: no tool use, just the model's text reply on
     # stdout.
+    # --setting-sources user skips the cwd repo's project/local settings, so a
+    # warning about its permission rules can't leak into the commit message.
     if [[ -n "${GIT_AI_CLAUDE_MODEL:-}" ]]; then
-      exec claude -p --disallowedTools '*' --model "$GIT_AI_CLAUDE_MODEL"
+      exec claude -p --setting-sources user --disallowedTools '*' --model "$GIT_AI_CLAUDE_MODEL"
     fi
-    exec claude -p --disallowedTools '*'
+    exec claude -p --setting-sources user --disallowedTools '*'
     ;;
   '')
     echo 'cz-ai.backend is not set. Configure one (per machine, in ~/.gitconfig.local):' >&2

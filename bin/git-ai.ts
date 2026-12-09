@@ -265,6 +265,41 @@ const startSpinner = (label: string, stream: boolean): ((done: string) => void) 
   };
 };
 
+// Subject length limit. cz-conventional-changelog caps the whole header
+// ("type(scope): subject") at 100 chars, so its subject prompt allows
+// 100 - len("type(scope): ") — 73 for "refactor(creator-connect): ". We also cap
+// the subject at 73 on its own so short type/scope combos stay terse.
+const MAX_SUBJECT = 73;
+const MAX_HEADER = 100;
+const MAX_SHORTEN_RETRIES = 2;
+
+const headerPrefix = (ai: AiDefaults): string =>
+  ai.type ? `${ai.type}${ai.scope ? `(${ai.scope})` : ''}: ` : '';
+
+const subjectLimit = (ai: AiDefaults): number =>
+  Math.min(MAX_SUBJECT, MAX_HEADER - headerPrefix(ai).length);
+
+// Follow-up prompt for an over-long subject. Deliberately omits the diff: the
+// first answer's type/scope/subject/body already summarize the change, so the
+// retry costs a few hundred tokens instead of resending the whole diff.
+const buildShortenPrompt = (ai: AiDefaults, limit: number): string =>
+  [
+    `This Conventional Commit subject is ${ai.subject.length} characters; the limit is ${limit}.`,
+    `Rewrite it to at most ${limit} characters: imperative mood, no trailing period,`,
+    'same meaning. Cut filler words and drop detail the body already covers.',
+    '',
+    `Type: ${ai.type}`,
+    `Scope: ${ai.scope || '(none)'}`,
+    `Subject: ${ai.subject}`,
+    `Body: ${ai.body || '(none)'}`,
+    '',
+    'Output only the new subject between these exact markers, nothing else:',
+    '',
+    '=== CZ-SUBJECT ===',
+    '<shortened subject>',
+    '=== CZ-END ===',
+  ].join('\n');
+
 const buildPrompt = (diff: string): string =>
   [
     'Generate a Conventional Commit message for the staged git diff below.',
@@ -277,7 +312,7 @@ const buildPrompt = (diff: string): string =>
     '=== CZ-SCOPE ===',
     '<short lowercase area, or blank>',
     '=== CZ-SUBJECT ===',
-    '<imperative, <=80 chars, no trailing period>',
+    `<imperative, <=${MAX_SUBJECT} chars, no trailing period>`,
     '=== CZ-BODY ===',
     '<optional longer explanation, or blank>',
     '=== CZ-END ===',
@@ -307,9 +342,14 @@ const backendLabel = (aiCmd: string): string => {
   return first.split('/').pop() || first;
 };
 
-const runAi = (aiCmd: string, stream: boolean, prompt: string): Promise<AiResult> =>
+const runAi = (
+  aiCmd: string,
+  stream: boolean,
+  prompt: string,
+  what = 'Generating commit message',
+): Promise<AiResult> =>
   new Promise(resolve => {
-    const stop = startSpinner(`Generating commit message via ${backendLabel(aiCmd)}...`, stream);
+    const stop = startSpinner(`${what} via ${backendLabel(aiCmd)}...`, stream);
     const child = spawn('/bin/sh', ['-c', aiCmd], {stdio: ['pipe', 'pipe', 'inherit']});
     let out = '';
     child.stdout.on('data', chunk => {
@@ -405,7 +445,30 @@ const main = async (): Promise<void> => {
   if (!ai.type && !ai.subject) {
     process.stderr.write('(backend returned no usable suggestion; defaults will be empty)\n');
   }
-  printDecision(ai, {verbose, raw});
+
+  // Over-long subject: ask the backend to shorten just the subject, reusing the
+  // first answer (see buildShortenPrompt) rather than regenerating from the diff.
+  // A failed or unparseable retry keeps the current subject; if it is still too
+  // long after the retries, the commitizen prompt is where you trim it by hand.
+  let rawLog = raw;
+  for (let attempt = 1; attempt <= MAX_SHORTEN_RETRIES; attempt++) {
+    const limit = subjectLimit(ai);
+    if (ai.subject.length <= limit) break;
+    process.stderr.write(
+      `(subject is ${ai.subject.length} chars, limit ${limit}; asking for a shorter one)\n`,
+    );
+    const retry = await runAi(aiCmd, stream, buildShortenPrompt(ai, limit), 'Shortening subject');
+    rawLog += `\n── shorten attempt ${attempt} ──\n${retry.out}`;
+    const shorter = retry.ok ? section(retry.out, 'SUBJECT') : '';
+    if (!shorter) break;
+    ai.subject = shorter;
+  }
+  if (ai.subject.length > subjectLimit(ai)) {
+    process.stderr.write(
+      `(subject still ${ai.subject.length} chars, over the ${subjectLimit(ai)} limit; trim it in the prompt)\n`,
+    );
+  }
+  printDecision(ai, {verbose, raw: rawLog});
 
   // Repo runs commitizen from a prepare-commit-msg hook: defer to it (a plain
   // `git commit` triggers the prompt once, prefilled via CZ_*), rather than
