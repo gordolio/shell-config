@@ -135,3 +135,8 @@ OpenCode config notes:
 **Planned, not yet done:** a separate signing key for the personal identity, so open-source commits get signed too. The top-level `[user]` section already applies only outside the `includeIf` directories, so this needs no change to the work configs — just a `signingkey` and `commit.gpgsign` at the top level of `gitconfig/gitconfig` once the key exists.
 
 Key generation (`gpg --full-generate-key`) is run by hand, not on anyone's behalf — it touches `~/.gnupg`.
+
+## Git helper scripts (`bin/git-*`)
+
+- `git-stack-pull` (alias `git stack-pull`) brings every unmerged branch of the current `gh stack` up to date with its remote, for example after the stack was restacked on GitHub. It works in each branch's own worktree. It skips a worktree with uncommitted changes to tracked files. For a branch that has diverged from its upstream, it runs a bare `git rebase` and then `git pull`; for any other branch, just `git pull`. A rebase conflict stops the run with that worktree mid-rebase. It doesn't restack branches onto each other (`gh stack rebase` does that). Needs `gh` with the stack extension, and `jq`.
+- **`!` aliases run with `GIT_DIR` set** to the repository or worktree they were started from. A script that runs `git -C <other worktree>` then silently reads and changes the first worktree's HEAD and index. Any `bin/git-*` script that works across worktrees must `unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX` before doing anything else. Test such scripts through the alias, not by calling them directly, because only the alias sets these.

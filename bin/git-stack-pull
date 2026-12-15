@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# git-stack-pull — bring every local branch of the current `gh stack` up to
+# date with its remote, e.g. after the stack was changed on GitHub.
+#
+# Usage: git stack-pull        (alias in gitconfig/gitconfig)
+# Needs: gh with the stack extension, jq.
+#
+# For each unmerged branch, in the worktree that has it checked out:
+#   - skip it if tracked files have staged or unstaged changes
+#     (untracked files don't block a pull)
+#   - if it has diverged from its upstream (ahead and behind, e.g. the
+#     remote was restacked and force-pushed), run a bare `git rebase` first
+#   - then a bare `git pull`
+# A rebase conflict stops the run and leaves that worktree mid-rebase.
+# A branch that isn't checked out anywhere is fast-forwarded with
+# `git fetch <remote> <branch>:<branch>`.
+# It doesn't restack the branches onto each other; that's `gh stack rebase`.
+# Exits non-zero if any branch was skipped or failed.
+
+set -u
+
+command -v jq >/dev/null || { echo "git stack-pull: needs jq" >&2; exit 1; }
+
+# A `!` alias runs with GIT_DIR set to the invoking worktree, which would make
+# every `git -C <other worktree>` read that worktree's HEAD and index instead.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+
+stack_json=$(gh stack view --json) || { echo "git stack-pull: not in a gh stack" >&2; exit 1; }
+branches=$(jq -r '.branches[] | select(.isMerged | not) | .name' <<<"$stack_json")
+
+# branch -> worktree path, from `git worktree list --porcelain`
+worktree_for() {
+  git worktree list --porcelain | awk -v ref="refs/heads/$1" '
+    /^worktree / { path = substr($0, 10) }
+    $0 == "branch " ref { print path; exit }'
+}
+
+# Worktrees share refs, so one fetch makes every ahead/behind check current.
+git fetch --quiet --all --prune || exit 1
+
+status=0
+while IFS= read -r branch; do
+  [ -n "$branch" ] || continue
+  wt=$(worktree_for "$branch")
+
+  if [ -z "$wt" ]; then
+    remote=$(git config "branch.$branch.remote" || echo origin)
+    echo "==> $branch (no worktree, fast-forwarding from $remote)"
+    git fetch --quiet "$remote" "$branch:$branch" || status=1
+    continue
+  fi
+
+  echo "==> $branch ($wt)"
+  if [ -n "$(git -C "$wt" status --porcelain --untracked-files=no)" ]; then
+    echo "    skipped: uncommitted changes"
+    status=1
+    continue
+  fi
+
+  if ! counts=$(git -C "$wt" rev-list --left-right --count 'HEAD...@{u}' 2>/dev/null); then
+    echo "    skipped: no upstream"
+    status=1
+    continue
+  fi
+  read -r ahead behind <<<"$counts"
+
+  if [ "$ahead" -gt 0 ] && [ "$behind" -gt 0 ]; then
+    echo "    diverged from $(git -C "$wt" rev-parse --abbrev-ref '@{u}') (ahead $ahead, behind $behind): rebasing"
+    if ! git -C "$wt" rebase; then
+      echo "git stack-pull: rebase stopped in $wt; resolve it there, then re-run" >&2
+      exit 1
+    fi
+  fi
+  git -C "$wt" pull || status=1
+done <<<"$branches"
+
+exit $status
