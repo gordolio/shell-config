@@ -1,0 +1,27 @@
+# Yarn 2+ (Berry) user config, read from ~/.yarnrc.yml by every Berry project.
+#
+# Yarn 4 ignores ~/.npmrc and npm_config_userconfig, so registry auth for Berry
+# projects is set here. The tokens are GH_AUTH_TOKEN/FA_AUTH_TOKEN, which the
+# yarn wrapper's `op run --env-file ~/.config/op/npm.env` injects from 1Password
+# on fetching commands. The `:-` default makes an unset variable an empty
+# string instead of an error, so commands that don't fetch run without
+# 1Password.
+#
+# A project that declares a scope with an empty npmAuthToken (mft-api's
+# '${LATERMEDIA_PKG_TOKEN:-}') falls through to the registry entry below.
+
+npmRegistries:
+  '//npm.pkg.github.com':
+    npmAlwaysAuth: true
+    npmAuthToken: '${GH_AUTH_TOKEN:-}'
+  '//npm.fontawesome.com':
+    npmAlwaysAuth: true
+    npmAuthToken: '${FA_AUTH_TOKEN:-}'
+
+npmScopes:
+  latermedia:
+    npmRegistryServer: 'https://npm.pkg.github.com'
+  fortawesome:
+    npmRegistryServer: 'https://npm.fontawesome.com'
+  awesome.me:
+    npmRegistryServer: 'https://npm.fontawesome.com'

@@ -18,6 +18,11 @@
 # else just execs the real binary with the TTY intact and no 1Password round-trip
 # — op run proxies stdio to mask secrets, which breaks interactive dev
 # servers/watchers.
+#
+# Yarn 2+ (Berry) reads neither ~/.npmrc nor npm_config_userconfig. Its auth is
+# ~/.yarnrc.yml (yarnconfig/yarnrc.yml), which substitutes the same tokens with
+# a `:-` default, so it is safe to load on every call and only carries real
+# tokens inside the `op run` below.
 
 __tool_check_cmd "op" op secrets
 __tool_check_cmd "npm" npm package-managers
@@ -48,13 +53,23 @@ function __op_run_npm_env {
   fi
 
   # The first non-flag argument is the subcommand (a bare `yarn` means install).
-  local subcmd="" arg
+  local -a words
+  local arg
   for arg in "$@"; do
-    [[ "$arg" == -* ]] && continue
-    subcmd=$arg
-    break
+    [[ "$arg" == -* ]] || words+=("$arg")
   done
+  local subcmd=${words[1]:-}
   [[ -z "$subcmd" && "$package_manager" == "yarn" ]] && subcmd="install"
+
+  # Yarn 2+ wraps commands that fetch: `yarn workspace <name> add …` runs
+  # its third word, and `yarn workspaces focus` is a partial install.
+  if [[ "$package_manager" == "yarn" ]]; then
+    if [[ "$subcmd" == "workspace" ]]; then
+      subcmd=${words[3]:-}
+    elif [[ "$subcmd" == "workspaces" && "${words[2]:-}" == "focus" ]]; then
+      subcmd="install"
+    fi
+  fi
 
   local needs_auth=0 c
   for c in $__op_npm_auth_cmds; do
