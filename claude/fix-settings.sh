@@ -63,8 +63,11 @@ if [[ -f "$settings" ]]; then
 fi
 
 # Emits {settings, added: [labels]}.
+# Retired hooks match however they were registered: with or without an
+# interpreter prefix, with ~ or the expanded home directory.
 result=$(jq --arg wanted "$wanted" --arg statusline "$statusline_cmd" \
-  --args '
+  --arg home "$HOME" --args '
+  def hook_path: sub("^(python3?|bash|sh)\\s+"; "") | sub("^~/"; "\($home)/");
   $ARGS.positional as $retired
   | ($wanted | split("\n") | map(select(length > 0) | split("\t")
     | {event: .[0], matcher: .[1], timeout: .[2], command: .[3]})) as $entries
@@ -82,9 +85,9 @@ result=$(jq --arg wanted "$wanted" --arg statusline "$statusline_cmd" \
       | .added += ["added statusLine: \($statusline | split("/") | last)"]
     else . end
   | reduce $retired[] as $r (.;
-      if any(.settings.hooks[]?[]?.hooks[]?; .command == $r) then
+      if any(.settings.hooks[]?[]?.hooks[]?; (.command // "" | hook_path) == $r) then
         .settings.hooks |= (map_values(
-            map(.hooks |= map(select(.command != $r))) | map(select(.hooks | length > 0)))
+            map(.hooks |= map(select((.command // "" | hook_path) != $r))) | map(select(.hooks | length > 0)))
           | with_entries(select(.value | length > 0)))
         | .added += ["removed retired hook: \($r | split("/") | last)"]
       else . end)
