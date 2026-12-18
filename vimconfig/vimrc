@@ -503,34 +503,49 @@ local function safe_setup(name, config)
 end
 
 -- Treesitter: Better syntax highlighting that understands code structure
-safe_setup('nvim-treesitter.configs', function(ts)
-  ts.setup({
-    ensure_installed = {
-      'bash', 'css', 'fish', 'graphql', 'html', 'javascript', 'json',
-      'kotlin', 'lua', 'markdown', 'perl', 'python', 'ruby', 'typescript',
-      'vim', 'vimdoc', 'yaml',
-    },
-    highlight = { enable = true },
-    indent = { enable = true },
-    textobjects = {
-      select = {
-        enable = true,
-        lookahead = true,
-        keymaps = {
-          ['af'] = '@function.outer',
-          ['if'] = '@function.inner',
-          ['ac'] = '@class.outer',
-          ['ic'] = '@class.inner',
-        },
-      },
-      move = {
-        enable = true,
-        set_jumps = true,
-        goto_next_start = { [']m'] = '@function.outer' },
-        goto_previous_start = { ['[m'] = '@function.outer' },
-      },
-    },
+-- nvim-treesitter's `main` branch dropped the old `nvim-treesitter.configs`
+-- module (ensure_installed/highlight/indent tables). It now only installs
+-- parsers; highlighting and indent are started per buffer below. Parser
+-- builds need the tree-sitter CLI (brew install tree-sitter-cli).
+safe_setup('nvim-treesitter', function(ts)
+  -- Async, and a no-op for parsers that are already installed.
+  ts.install({
+    'bash', 'css', 'fish', 'graphql', 'html', 'javascript', 'json',
+    'kotlin', 'lua', 'markdown', 'markdown_inline', 'perl', 'python', 'ruby',
+    'tsx', 'typescript', 'vim', 'vimdoc', 'yaml',
   })
+  vim.api.nvim_create_autocmd('FileType', {
+    group = vim.api.nvim_create_augroup('TreesitterStart', { clear = true }),
+    callback = function(args)
+      -- Fails harmlessly when no parser exists for this filetype.
+      if pcall(vim.treesitter.start, args.buf) then
+        vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
+      end
+    end,
+  })
+end)
+
+safe_setup('nvim-treesitter-textobjects', function(tso)
+  tso.setup({
+    select = { lookahead = true },
+    move = { set_jumps = true },
+  })
+  local select = require('nvim-treesitter-textobjects.select')
+  for lhs, capture in pairs({
+    af = '@function.outer', ['if'] = '@function.inner',
+    ac = '@class.outer', ic = '@class.inner',
+  }) do
+    vim.keymap.set({ 'x', 'o' }, lhs, function()
+      select.select_textobject(capture, 'textobjects')
+    end)
+  end
+  local move = require('nvim-treesitter-textobjects.move')
+  vim.keymap.set({ 'n', 'x', 'o' }, ']m', function()
+    move.goto_next_start('@function.outer', 'textobjects')
+  end)
+  vim.keymap.set({ 'n', 'x', 'o' }, '[m', function()
+    move.goto_previous_start('@function.outer', 'textobjects')
+  end)
 end)
 
 -- Telescope: Fuzzy finder for everything
