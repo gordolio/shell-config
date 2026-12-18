@@ -1,5 +1,8 @@
 {
   "keybinds": {
     "input_newline": "shift+return,ctrl+return,alt+return,ctrl+j"
-  }
+  },
+  "plugin": [
+    "oh-my-openagent@5.1.99"
+  ]
 }
