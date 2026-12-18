@@ -1,0 +1,58 @@
+#!/bin/sh
+# Codex CLI launcher: resolve OPENAI_API_KEY from ~/.config/op/codex.env and
+# point codex at an OpenAI provider that reads its key from that env var, then
+# exec the Homebrew binary. Symlinked to ~/bin/codex by `ls-tools --fix`; ~/bin
+# is ahead of Homebrew on PATH, so interactive shells, git-ai-backend, and
+# non-shell launchers all get the same key.
+#
+#   ~/.config/op/codex.env    OPENAI_API_KEY=op://... (or a literal key)
+#
+# Codex ignores OPENAI_API_KEY in the environment for its built-in provider (it
+# only reads ~/.codex/auth.json), so the key is wired in through a custom
+# provider with env_key, passed as top-level -c overrides. Unlike --profile,
+# top-level -c is accepted by every subcommand.
+#
+# If the key can't be resolved, codex launches unchanged and falls back to
+# whatever ~/.codex/auth.json holds. Uses `op read`, never `op run`, which
+# proxies stdio and breaks the TUI's terminal-size detection.
+
+real_codex=/opt/homebrew/bin/codex
+if [ ! -x "$real_codex" ]; then
+  echo "codex: $real_codex missing; install with: brew install --cask codex" >&2
+  exit 127
+fi
+
+# Commands that never call the model don't need the key, so they skip the
+# 1Password prompt.
+case "$1" in
+  -V|--version|-h|--help|help|completion|login|logout|update)
+    exec "$real_codex" "$@" ;;
+esac
+
+env_file="$HOME/.config/op/codex.env"
+if [ -z "$OPENAI_API_KEY" ] && [ -f "$env_file" ]; then
+  value=$(sed -n 's/^OPENAI_API_KEY=//p' "$env_file" | tail -n 1)
+  case "$value" in \"*\") value=${value#\"}; value=${value%\"} ;; esac
+  case "$value" in
+    op://*)
+      if ! command -v op >/dev/null 2>&1; then
+        echo "codex: op CLI missing; using ~/.codex/auth.json" >&2
+      elif ! OPENAI_API_KEY=$(op read "$value"); then
+        echo "codex: 1Password read failed; using ~/.codex/auth.json" >&2
+        OPENAI_API_KEY=
+      fi
+      ;;
+    *) OPENAI_API_KEY=$value ;;
+  esac
+  unset value
+fi
+
+if [ -z "$OPENAI_API_KEY" ]; then
+  exec "$real_codex" "$@"
+fi
+
+export OPENAI_API_KEY
+exec "$real_codex" \
+  -c 'model_providers.openai-env={name="OpenAI", base_url="https://api.openai.com/v1", env_key="OPENAI_API_KEY", wire_api="responses"}' \
+  -c model_provider=openai-env \
+  "$@"
