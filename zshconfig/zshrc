@@ -180,6 +180,10 @@ if [[ -s "$NVM_DIR/nvm.sh" ]]; then
   }
 fi
 
+if [[ -x "$HOME/.local/bin/mise" ]]; then
+  eval "$("$HOME/.local/bin/mise" activate zsh)"
+fi
+
 unset __zshconfig
 
 # Keep this an `if`: `[[ ... ]] && zprof` ends the file with status 1 when the
