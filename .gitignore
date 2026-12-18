@@ -10,6 +10,7 @@ tokens/*
 
 vimconfig/test_json.json
 vimconfig/plugged/
+nvimconfig/autoload/
 **/.DS_Store
 
 vimconfig/bundle/*
