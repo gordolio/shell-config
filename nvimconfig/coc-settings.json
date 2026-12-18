@@ -4,6 +4,9 @@
   "yaml.schemaStore.url": "https://www.schemastore.org/api/json/catalog.json",
   "json.schemaDownload.trustedDomains": {
     "https://raw.githubusercontent.com": true,
-    "https://www.schemastore.org": true
+    "https://www.schemastore.org": true,
+    "https://opencode.ai": true,
+    "https://models.dev": true,
+    "https://json.schemastore.org": true
   }
 }

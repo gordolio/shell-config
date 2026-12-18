@@ -408,6 +408,34 @@ call plug#end()
 
 " AI plugins (minuet-ai, codecompanion) are configured in the Lua section below
 
+" TODO: publish the OMO schema validator (tools/update-oc-models `--schema`,
+" model-schema.ts) and this vim/coc wiring so others can use them.
+" coc extensions, auto-installed on first start. coc-json gives ~/.omo/omo.jsonc
+" model-ID completion + errors via the schema `update-oc-models --schema` writes.
+let g:coc_global_extensions = ['coc-json', 'coc-yaml']
+
+" Regenerate that schema in the background when OpenCode's model cache is newer.
+function! s:RefreshOmoSchema() abort
+  let l:bin = expand('~/bin/update-oc-models')
+  let l:cache_home = empty($XDG_CACHE_HOME) ? expand('~/.cache') : $XDG_CACHE_HOME
+  let l:schema = l:cache_home . '/update-oc-models/omo-models.schema.json'
+  let l:models = l:cache_home . '/opencode/models.json'
+  if !has('nvim') || !executable(l:bin) || getftime(l:schema) >= getftime(l:models)
+    return
+  endif
+  call jobstart([l:bin, '--schema'], {'cwd': '/tmp', 'on_exit': function('s:OmoSchemaDone')})
+endfunction
+function! s:OmoSchemaDone(job, code, event) abort
+  if a:code == 0 && exists(':CocRestart')
+    echom 'update-oc-models: OMO model schema regenerated'
+    silent! CocRestart
+  endif
+endfunction
+augroup omo_schema
+  autocmd!
+  autocmd BufReadPost */.omo/omo.jsonc call s:RefreshOmoSchema()
+augroup END
+
 " Neo-tree
 nnoremap <leader>n <cmd>Neotree toggle<CR>
 nnoremap <leader>f <cmd>Neotree reveal<CR>
