@@ -23,3 +23,4 @@ zshconfig/personal.d/*-local.zsh
 vimconfig/vimrc.local
 
 /.claude/
+.omo/
