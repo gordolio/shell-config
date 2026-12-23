@@ -27,6 +27,19 @@ if [[ ! -o interactive ]]; then
 fi
 
 # =============================================================================
+# Function path
+# =============================================================================
+
+# Homebrew's zsh puts its versioned Cellar directory in fpath, and functions load
+# lazily, so a zsh upgrade breaks completion in every shell already open. Use the
+# stable symlinked directory instead. Must run before anything autoloads.
+() {
+  local stable=/opt/homebrew/share/zsh/functions
+  [[ -r $stable/compinit ]] || return 0
+  fpath=("${(@)fpath/#%\/opt\/homebrew\/Cellar\/zsh\/*\/share\/zsh\/functions/$stable}")
+}
+
+# =============================================================================
 # Cached init scripts
 # =============================================================================
 
